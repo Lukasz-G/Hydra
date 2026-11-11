@@ -157,6 +157,43 @@ def main() -> None:
         print(f"  hydra - pie            {d['diff']:6.2f}  [{d['lo']:.2f}, {d['hi']:.2f}]"
               f"  {'excludes 0' if d['lo'] > 0 or d['hi'] < 0 else 'includes 0'}")
 
+    # --- per-manuscript accuracy ------------------------------------------
+    # The interval above says how much the figure moves when the test set is
+    # redrawn. This says what a reader actually gets: one book, one number.
+    # Manuscripts under 500 tokens are kept in the list and left out of the
+    # summary, where a handful of tokens would set a quartile.
+    if hyd:
+        first = systems[hyd[0]]
+        sig_of: dict[str, list[str]] = {}
+        for sig, m in ms_of.items():
+            sig_of.setdefault(m, []).append(sig)
+        # Proper names are recorded separately: a charter roll is mostly
+        # people and places, and no lemmatiser generalises to a name it has
+        # not seen, so the share says what kind of book this is.
+        href = [l.split(chr(9)) for l in (run.parent / f"dump.{hyd[0].split(':')[1]}.tsv")
+                .read_text(encoding="utf-8").splitlines()[1:]]
+        per = []
+        for m in names:
+            sp = by_ms[m]
+            idx = [i for a, b in sp for i in range(a, b)]
+            ne = [i for i in idx if href[i][2].startswith("NE")]
+            per.append({"ms": m, "sigles": sorted(sig_of.get(m, [m])),
+                        "n": sum(b - a for a, b in sp), "acc": acc(first, sp),
+                        "ne_n": len(ne),
+                        "ne_pct": 100.0 * len(ne) / len(idx) if idx else 0.0,
+                        "ne_acc": 100.0 * sum(first[i] for i in ne) / len(ne) if ne else 0.0})
+        per.sort(key=lambda r: r["acc"])
+        res["per_manuscript"] = per
+        big = [r["acc"] for r in per if r["n"] >= 500]
+        q = statistics.quantiles(big, n=4)
+        res["per_manuscript_summary"] = {
+            "min_tokens": 500, "n": len(big), "q1": q[0],
+            "median": statistics.median(big), "q3": q[2],
+            "min": min(big), "max": max(big)}
+        print(f"  per manuscript, {len(big)} over 500 tokens: "
+              f"median {statistics.median(big):.1f}, "
+              f"middle half {q[0]:.1f}-{q[2]:.1f}")
+
     dest = repo / opts["out"]
     dest.write_text(json.dumps(res, indent=1), encoding="utf-8")
     print("wrote", dest.relative_to(repo).as_posix())

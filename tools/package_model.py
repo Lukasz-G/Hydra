@@ -43,7 +43,8 @@ The first call downloads this archive and caches it; later calls read the
 cache. Output is 4-column TSV: surface, lemma, part of speech, morphology,
 with the items of a multi-item token joined by `+`.
 
-Licence: Apache-2.0, as the code. The corpora the model was trained on are
+Licence: CC BY-SA 4.0 for these weights, Apache-2.0 for the code. The
+corpora the model was trained on are
 not redistributed and carry their own terms; see NOTICE in the repository.
 """
 

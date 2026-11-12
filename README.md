@@ -495,8 +495,11 @@ legacy/         the pre-2024 mpi4py implementation (reference only)
 ## Licence and citation
 
 Apache-2.0, in `LICENSE`, with `NOTICE` recording the copyright. The licence
-covers the code in this repository. It does not cover the annotated corpora,
-which are not redistributed here and carry their own terms (see `NOTICE`).
+covers the code in this repository. The trained weights published as release
+assets carry CC BY-SA 4.0 instead, which forwards the share-alike terms of
+ReM and ReF, the two corpora supplying most of the training material. Neither
+licence covers the annotated corpora, which are not redistributed here and
+carry their own terms (see `NOTICE`).
 
 Each release is archived on Zenodo. Cite the concept DOI,
 [10.5281/zenodo.23076866](https://doi.org/10.5281/zenodo.23076866), which

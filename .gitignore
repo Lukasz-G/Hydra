@@ -11,3 +11,10 @@ journal/
 # release assets built by tools/package_model.py; they go to a GitHub
 # release, never into the tree (the four-corpus model is 178 MB)
 dist/
+
+# Local-only, by the user's decision: nothing about the research design or the
+# paper goes to the public remote. Each is versioned in its own nested git
+# repo that MUST NEVER HAVE A REMOTE.
+research/
+train_data_impr.md
+research-graph-prescription.md

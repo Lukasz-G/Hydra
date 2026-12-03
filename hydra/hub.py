@@ -42,11 +42,16 @@ MODELS = {
         "tag": "v2.1.0",
         "summary": "one model over Middle High German, Early New High German, "
                    "Middle Low German and Old German",
+        #: named here, not read from the run's config: config.data.corpus_dir
+        #: holds the training machine's mount path, which belongs to nobody
+        #: who downloads this. Keep it in step with the table in README.md.
+        "corpora": "ReM, ReF, ReN and LeA pooled, 6.2M tokens",
     },
     "mhg": {
         "asset": "hydra-mhg.tar.gz",
         "tag": "v2.1.0",
         "summary": "Middle High German only (ReM), manuscript-held-out split",
+        "corpora": "ReM alone",
     },
 }
 

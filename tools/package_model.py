@@ -120,7 +120,8 @@ def main() -> None:
         gate="on" if gate else "off",
         protocol=cfg.get("data", {}).get("split_mode", "unknown"),
         params=f"{params / 1e6:.1f}M",
-        corpora=cfg.get("data", {}).get("corpus_dir", "see config.json"),
+        corpora=MODELS[name].get("corpora")
+        or cfg.get("data", {}).get("corpus_dir", "see config.json"),
         ckpt_mb=packaged.stat().st_size / 1e6,
     ), encoding="utf-8")
 

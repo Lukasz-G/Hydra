@@ -121,6 +121,19 @@ class ModelConfig:
     char_tcn_dilations: tuple[int, ...] = (1, 2, 4, 8)
     ctx_tcn_dilations: tuple[int, ...] = (1, 2, 4)
     d_dec: int = 256
+    # refinement TCN inside the lemma decoder. The decoder is two thirds of the
+    # forward pass by measurement, so its depth is a knob and not a constant:
+    # (1,) halves this stack for the slim-decoder arm.
+    dec_refine_dilations: tuple[int, ...] = (1, 2)
+    # run the lemma decoder and the lemma classifier only on the slots that
+    # decoding will actually read -- slot 0, then the prefix up to the first
+    # NULL part of speech, which is the rule metrics.decode_batch applies
+    # AFTER the fact. Bit-identical by construction: the slots this skips are
+    # exactly the ones whose output was computed and then discarded. ReM
+    # averages ~1.03 items per token against n_slots = 8, so this is most of
+    # the decoder's work. Inference only -- teacher forcing needs every gold
+    # slot -- and off reproduces the ungated path for the equivalence test.
+    gate_lemma_slots: bool = True
     lemma_cross_attention: bool = True
     lemma_classifier: bool = False   # classify-or-generate hybrid head
     lemma_decoder: str = "grid"      # "grid" (parallel) | "ar_tcn" (causal-TCN autoregressive)

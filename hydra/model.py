@@ -56,6 +56,11 @@ class ModelOutput:
     # Predicted FIRST and fed forward, so the cascade is
     # language -> POS -> morph -> lemma.
     lang_logits: torch.Tensor | None = None       # (B, T, n_langs)
+    # cfg.gate_lemma_slots: which slots the lemma decoder and the lemma
+    # classifier actually ran on. None = all of them (training, teacher
+    # forcing, gate off). Rows outside the mask are zero-filled: decoding
+    # never reads them, and the AR decoder generates only the masked rows.
+    slot_keep: torch.Tensor | None = None         # (B, T, K) bool
 
 
 class TCNBlock(nn.Module):
@@ -123,7 +128,8 @@ class LemmaDecoder(nn.Module):
                                               kdim=cfg.d_tok, vdim=cfg.d_tok,
                                               dropout=cfg.dropout)
             self.attn_norm = nn.LayerNorm(d)
-        self.refine = tcn_stack(d, cfg.kernel_size, (1, 2), cfg.dropout)
+        self.refine = tcn_stack(d, cfg.kernel_size,
+                                tuple(cfg.dec_refine_dilations), cfg.dropout)
         self.out = nn.Linear(d, n_chars)
 
     def forward(self, slot_vec: torch.Tensor, char_states: torch.Tensor | None,
@@ -544,11 +550,45 @@ class HydraModel(nn.Module):
         lam = self.tag_cond_lambda
         return soft if lam >= 1.0 else (1.0 - lam) * hard + lam * soft
 
+    def _slot_keep(self, pos_logits: torch.Tensor,
+                   pos_path: torch.Tensor | None,
+                   count_logits: torch.Tensor | None) -> torch.Tensor:
+        """(B, T, K) bool: the slots decoding will read.
+
+        This replicates metrics.decode_batch's rule exactly -- slot 0 always,
+        then the prefix up to the first NULL part of speech -- which is what
+        makes gating the per-slot heads on it free rather than a trade: the
+        slots it drops are the ones whose characters were generated and then
+        thrown away. Slot 0 needs no NULL masking here; decoding forces it
+        non-NULL, so it is kept unconditionally.
+
+        With the count head on, the predicted count is UNIONED in rather than
+        replacing the rule. The two disagree by design above the confidence
+        bar, and a superset is still bit-identical -- it only saves less.
+        """
+        ids = pos_logits.argmax(dim=-1)                                # (B, T, K)
+        if pos_path is not None:
+            ids = ids.clone()
+            ids[..., 0] = pos_path
+        is_null = ids.eq(NULL)
+        is_null[..., 0] = False
+        keep = is_null.cumsum(dim=-1).eq(0)
+        if count_logits is not None:
+            K = pos_logits.shape[-2]
+            cl = count_logits[..., 1:].float()
+            cprob, cidx = cl.softmax(dim=-1).max(dim=-1)
+            n = cidx.add(1).clamp(1, K)
+            k_ix = torch.arange(K, device=ids.device).view(1, 1, -1)
+            keep = keep | ((cprob >= self.count_min_prob).unsqueeze(-1)
+                           & k_ix.lt(n.unsqueeze(-1)))
+        return keep
+
     def forward(self, chars: torch.Tensor,
                 lemma_teacher: torch.Tensor | None = None,
                 tag_teacher: tuple[torch.Tensor, torch.Tensor] | None = None,
                 lang_teacher: torch.Tensor | None = None,
-                combo_teacher: torch.Tensor | None = None) -> ModelOutput:
+                combo_teacher: torch.Tensor | None = None,
+                gate_slots: bool | None = None) -> ModelOutput:
         """chars: (B, S, W) int64 with S = T + 2H.
         lemma_teacher: gold lemma char grid (B, T, K, L) for teacher-forced
         training of the AR decoder (ignored by the grid decoder).
@@ -649,6 +689,14 @@ class HydraModel(nn.Module):
             em0[..., NULL] = torch.finfo(em0.dtype).min
             pos_path = self.pos_crf.viterbi(em0, token_valid[:, center])
 
+        # the read set, decided before the two heads that run per slot so that
+        # neither has to work on a slot whose output decoding discards. An
+        # ensemble averages logits across models and must see every slot, so
+        # the caller can override the config either way.
+        gate = self.cfg.gate_lemma_slots if gate_slots is None else gate_slots
+        keep = (self._slot_keep(pos_logits, pos_path, count_logits)
+                if gate and not self.training and lemma_teacher is None else None)
+
         pos_ids = self._cond_ids(pos_logits, pos_t, self.n_pos) if cond_on else None
         if cond_on and pos_path is not None:
             # slots 1..K-1 keep their per-slot argmax; only slot 0 has a CRF
@@ -671,7 +719,16 @@ class HydraModel(nn.Module):
             hs_lem = hs + self.tag_to_lemma(cond)
 
         cls_in = hs_lem if self.cfg.tag_condition_classifier else hs
-        lemma_cls_logits = self.lemma_cls_head(cls_in) if self.lemma_cls_head is not None else None
+        row = keep.reshape(-1).nonzero(as_tuple=True)[0] if keep is not None else None
+        lemma_cls_logits = None
+        if self.lemma_cls_head is not None:
+            if row is None:
+                lemma_cls_logits = self.lemma_cls_head(cls_in)
+            else:
+                # one row per kept slot instead of B*T*K rows over ~36k classes
+                sub = self.lemma_cls_head(cls_in.reshape(B * T * K, -1).index_select(0, row))
+                lemma_cls_logits = (sub.new_zeros(B * T * K, sub.shape[-1])
+                                    .index_copy_(0, row, sub).view(B, T, K, -1))
         mlm_logits = self.mlm_head(ctx[:, center]) if self.mlm_head is not None else None
         # the joint head predicts POS|morph itself — conditioning it on POS
         # would be circular, so it keeps the unconditioned representation
@@ -681,10 +738,19 @@ class HydraModel(nn.Module):
         char_states = char_pad_mask = None
         if self.cfg.lemma_cross_attention:
             cs = x.view(B, S, W, -1)[:, center]        # (B, T, W, d_tok)
-            char_states = (cs.unsqueeze(2).expand(B, T, K, W, cs.shape[-1])
-                           .reshape(B * T * K, W, -1))
             cm = ~char_valid[:, center]                # True = padding
-            char_pad_mask = cm.unsqueeze(2).expand(B, T, K, W).reshape(B * T * K, W)
+            if row is None or isinstance(self.lemma_decoder, LemmaDecoderAR):
+                char_states = (cs.unsqueeze(2).expand(B, T, K, W, cs.shape[-1])
+                               .reshape(B * T * K, W, -1))
+                char_pad_mask = cm.unsqueeze(2).expand(B, T, K, W).reshape(B * T * K, W)
+            else:
+                # gather the kept slots' tokens straight from (B*T, W, d_tok):
+                # the K-fold expansion above is a real copy, and skipping it is
+                # the memory half of this saving. K slots of one token share a
+                # row, so the token index is the slot index floor-divided by K.
+                tok = row.div(K, rounding_mode="floor")
+                char_states = cs.reshape(B * T, W, -1).index_select(0, tok)
+                char_pad_mask = cm.reshape(B * T, W).index_select(0, tok)
 
         if isinstance(self.lemma_decoder, LemmaDecoderAR):
             if lemma_teacher is None:
@@ -692,14 +758,22 @@ class HydraModel(nn.Module):
                 return ModelOutput(pos_logits, morph_logits, None, lemma_cls_logits,
                                    mlm_logits, joint_logits, combo_logits, flat, char_states,
                                    char_pad_mask, pos_path, count_logits,
-                                   lang_logits)
+                                   lang_logits, slot_keep=keep)
             gold = lemma_teacher.reshape(B * T * K, -1).clamp_min(PAD)  # IGNORE -> PAD
             prev = torch.cat([gold.new_full((gold.shape[0], 1), PAD), gold[:, :-1]], dim=1)
             lemma_logits = self.lemma_decoder(flat, prev, char_states, char_pad_mask)
-        else:
+            lemma_logits = lemma_logits.view(B, T, K, lemma_logits.shape[1], -1)
+        elif row is None:
             lemma_logits = self.lemma_decoder(flat, char_states, char_pad_mask)
-        lemma_logits = lemma_logits.view(B, T, K, lemma_logits.shape[1], -1)
+            lemma_logits = lemma_logits.view(B, T, K, lemma_logits.shape[1], -1)
+        else:
+            sub = self.lemma_decoder(flat.index_select(0, row), char_states, char_pad_mask)
+            L, C = sub.shape[1], sub.shape[2]
+            lemma_logits = (sub.new_zeros(B * T * K, L * C)
+                            .index_copy_(0, row, sub.reshape(-1, L * C))
+                            .view(B, T, K, L, C))
 
         return ModelOutput(pos_logits, morph_logits, lemma_logits, lemma_cls_logits,
                            mlm_logits, joint_logits, combo_logits, pos_path=pos_path,
-                           count_logits=count_logits, lang_logits=lang_logits)
+                           count_logits=count_logits, lang_logits=lang_logits,
+                           slot_keep=keep)

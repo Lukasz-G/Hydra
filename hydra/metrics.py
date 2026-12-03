@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from .model import ModelOutput
-from .vocab import LABEL_UNK, NULL, Vocabs
+from .vocab import LABEL_UNK, NULL, PAD, Vocabs
 
 
 @dataclass
@@ -54,9 +54,24 @@ def decode_batch(out: ModelOutput, vocabs: Vocabs, surfaces: list[list[str]],
         # fp16 from an autocast forward; generation runs in fp32)
         Bq, Tq, Kq = pos_ids.shape
         cs = out.char_states.float() if out.char_states is not None else None
-        gen = model.lemma_decoder.generate(out.slot_states.float(), cs,
-                                           out.char_pad_mask, model.max_lemma_len)
-        char_ids = gen.view(Bq, Tq, Kq, -1)
+        if out.slot_keep is None:
+            gen = model.lemma_decoder.generate(out.slot_states.float(), cs,
+                                               out.char_pad_mask, model.max_lemma_len)
+            char_ids = gen.view(Bq, Tq, Kq, -1)
+        else:
+            # generate only the slots the rule below will read. One step of the
+            # AR decoder costs the same per row, so dropping the rows that are
+            # thrown away afterwards is the whole saving, and it cannot change
+            # a character: the rows are the same ones, in the same order.
+            row = out.slot_keep.reshape(-1).nonzero(as_tuple=True)[0]
+            gen = model.lemma_decoder.generate(
+                out.slot_states.float().index_select(0, row),
+                cs.index_select(0, row) if cs is not None else None,
+                out.char_pad_mask.index_select(0, row)
+                if out.char_pad_mask is not None else None,
+                model.max_lemma_len)
+            char_ids = (gen.new_full((Bq * Tq * Kq, gen.shape[1]), PAD)
+                        .index_copy_(0, row, gen).view(Bq, Tq, Kq, -1))
 
     # p(argmax) for the part of speech at slot 0, by the same logsumexp trick
     # the classifier uses below: no softmax over the full class axis.

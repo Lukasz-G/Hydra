@@ -57,7 +57,9 @@ with torch.inference_mode():
         for m in models:
             with torch.autocast(device.type, dtype=torch.float16,
                                 enabled=device.type == "cuda"):
-                out = m(chars)
+                # averaging logits across models needs every slot: the
+                # models disagree about which ones are empty
+                out = m(chars, gate_slots=False)
             if out.lemma_logits is None:
                 sys.exit("ensemble_eval supports grid-decoder models only (AR models "
                          "produce no parallel lemma logits to average)")

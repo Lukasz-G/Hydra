@@ -186,7 +186,7 @@ realisations of one word. [Architecture](#architecture) gives the full list.
 | `mhg` | ReM alone, manuscript-held-out split | 38M | `--model mhg` |
 
 They are published as assets of a tagged release -- currently
-[v2.0.0](https://github.com/Lukasz-G/Hydra/releases/tag/v2.0.0) -- and the
+[v2.1.0](https://github.com/Lukasz-G/Hydra/releases/tag/v2.1.0) -- and the
 download URL is pinned to that tag in `hydra/hub.py` rather than following
 `releases/latest`, so a given version of this code always fetches the weights
 it was released with. They are cached under `%LOCALAPPDATA%\hydra-tagger` or `~/.cache/hydra-tagger`;
@@ -198,7 +198,7 @@ To cut a release from a run directory of your own:
 
 ```bash
 python tools/package_model.py runs/stage2 de-4corpus
-gh release create v2.0.0 dist/hydra-de-4corpus.tar.gz --generate-notes
+gh release create v2.1.0 dist/hydra-de-4corpus.tar.gz --generate-notes
 ```
 
 ## Results

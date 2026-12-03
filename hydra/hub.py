@@ -39,13 +39,13 @@ REPO = "https://github.com/Lukasz-G/Hydra"
 MODELS = {
     "de-4corpus": {
         "asset": "hydra-de-4corpus.tar.gz",
-        "tag": "v2.0.0",
+        "tag": "v2.1.0",
         "summary": "one model over Middle High German, Early New High German, "
                    "Middle Low German and Old German",
     },
     "mhg": {
         "asset": "hydra-mhg.tar.gz",
-        "tag": "v2.0.0",
+        "tag": "v2.1.0",
         "summary": "Middle High German only (ReM), manuscript-held-out split",
     },
 }

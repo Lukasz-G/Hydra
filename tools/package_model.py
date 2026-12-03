@@ -9,8 +9,8 @@ name on the command line must be a key of hub.MODELS.
 Upload it as an asset of a GitHub release and `--model de-4corpus` works on
 any machine:
 
-    gh release create v2.0.0 dist/hydra-de-4corpus.tar.gz --generate-notes
-    gh release upload v2.0.0 dist/hydra-mhg.tar.gz
+    gh release create v2.1.0 dist/hydra-de-4corpus.tar.gz --generate-notes
+    gh release upload v2.1.0 dist/hydra-mhg.tar.gz
 
 The tag must match the `tag` field of the model's hub.MODELS entry: that is
 what pins the download, and publishing weights under a tag hub.py does not

@@ -8,8 +8,8 @@ authors:
     orcid: "https://orcid.org/0009-0002-0149-2038"
 repository-code: "https://github.com/Lukasz-G/Hydra"
 license: Apache-2.0
-version: "2.0.0"
-date-released: "2026-10-01"
+version: "2.1.0"
+date-released: "2026-12-03"
 doi: "10.5281/zenodo.23076866"
 identifiers:
   - type: doi

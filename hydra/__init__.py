@@ -8,7 +8,7 @@
 lazily here so that `import hydra` costs nothing until a model is asked for,
 and so the training code can import this package without pulling in torch.
 """
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 __all__ = ["load", "Hydra", "Doc", "Token", "__version__"]
 

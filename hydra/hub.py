@@ -21,18 +21,31 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-#: Published models, by the short name `--model` accepts. The URL points at
-#: the GitHub release asset; `latest` follows whatever release is current, so
-#: a retrained model reaches users without a code change.
+#: Published models, by the short name `--model` accepts.
+#:
+#: Each entry names the release TAG it was published under, and the URL is
+#: built from that tag, never from `releases/latest`. The difference matters:
+#: with `latest`, cutting any new release silently serves different weights to
+#: everyone who had been fetching the old ones -- including a reader following
+#: a paper that measured them. Code and weights then drift apart while every
+#: version number still looks right.
+#:
+#: Pinning makes the pair atomic. A release that ships new weights bumps the
+#: tag in the same commit as the code those weights belong to, so `--model
+#: de-4corpus` always resolves to the archive the surrounding code was
+#: released with. Publishing new weights WITHOUT bumping the tag here is the
+#: one thing that re-opens the drift.
 REPO = "https://github.com/Lukasz-G/Hydra"
 MODELS = {
     "de-4corpus": {
         "asset": "hydra-de-4corpus.tar.gz",
+        "tag": "v2.0.0",
         "summary": "one model over Middle High German, Early New High German, "
                    "Middle Low German and Old German",
     },
     "mhg": {
         "asset": "hydra-mhg.tar.gz",
+        "tag": "v2.0.0",
         "summary": "Middle High German only (ReM), manuscript-held-out split",
     },
 }
@@ -48,7 +61,8 @@ def cache_dir() -> Path:
 
 
 def asset_url(name: str) -> str:
-    return f"{REPO}/releases/latest/download/{MODELS[name]['asset']}"
+    meta = MODELS[name]
+    return f"{REPO}/releases/download/{meta['tag']}/{meta['asset']}"
 
 
 def _download(url: str, dest: Path) -> None:
@@ -84,9 +98,11 @@ def resolve(model: str) -> str:
         except urllib.error.HTTPError as e:
             raise SystemExit(
                 f"could not fetch the '{model}' model ({e.code} from {url}).\n"
-                f"Published models are listed at {REPO}/releases. If none is "
-                f"published yet, train one or point --model at a local "
-                f"checkpoint."
+                f"That URL is pinned to release {MODELS[model]['tag']}; if the "
+                f"tag or the asset was renamed, hydra/hub.py has to be updated "
+                f"rather than the link guessed. Published models are listed at "
+                f"{REPO}/releases. If none is published yet, train one or point "
+                f"--model at a local checkpoint."
             ) from e
         with tarfile.open(archive) as tar:
             # the archive holds model_only.pt and vocab.json at its root
@@ -105,5 +121,6 @@ def describe() -> str:
     lines = ["published models (pass the name to --model):"]
     for name, meta in MODELS.items():
         lines.append(f"  {name:<12} {meta['summary']}")
+        lines.append(f"  {'':<12} released as {meta['tag']}")
     lines.append(f"  cache: {cache_dir()}")
     return "\n".join(lines)

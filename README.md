@@ -185,8 +185,11 @@ realisations of one word. [Architecture](#architecture) gives the full list.
 | `de-4corpus` | ReM, ReF, ReN and LeA pooled, 6.2M tokens | 46.9M | `--model de-4corpus` |
 | `mhg` | ReM alone, manuscript-held-out split | 38M | `--model mhg` |
 
-They are published as assets of the [latest release](https://github.com/Lukasz-G/Hydra/releases/latest)
-and cached under `%LOCALAPPDATA%\hydra-tagger` or `~/.cache/hydra-tagger`;
+They are published as assets of a tagged release -- currently
+[v2.0.0](https://github.com/Lukasz-G/Hydra/releases/tag/v2.0.0) -- and the
+download URL is pinned to that tag in `hydra/hub.py` rather than following
+`releases/latest`, so a given version of this code always fetches the weights
+it was released with. They are cached under `%LOCALAPPDATA%\hydra-tagger` or `~/.cache/hydra-tagger`;
 `HYDRA_CACHE` overrides that. `--model` also accepts a path, so
 `--model runs/x/best.pt` behaves as before. `hydra-tag --help` lists what is
 published.
